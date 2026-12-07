@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>CYBER INVADERS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Los ES Modules no cargan con file:// en Chrome/Edge: se avisa si pasa -->
+  <div id="warn" hidden>
+    <b>CYBER INVADERS</b><br><br>
+    Este juego usa ES Modules y necesita un servidor local.<br>
+    Usa la extensión <b>Live Server</b> de VS Code, o en esta carpeta ejecuta:<br>
+    <code>python -m http.server 8000</code> y abre <code>http://localhost:8000</code>
+  </div>
+  <script>
+    if (location.protocol === 'file:') document.getElementById('warn').hidden = false;
+  </script>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
