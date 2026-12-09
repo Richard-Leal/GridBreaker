@@ -1,4 +1,4 @@
-// entities.js — Fondo y Sectores, Jugador (escudo), Balas, 7 arquetipos de enemigo, Pulso, Cristales, Partículas (Fase 3)
+// entities.js — Fondo y Sectores, Jugador (escudo), Balas, 7 arquetipos de enemigo, Pulso, Cristales, Partículas (Fase 3 + mejoras Parte 1)
 
 import { SPRITES, drawText, drawAura } from './sprites.js';
 
@@ -242,7 +242,7 @@ export class Player {
     this.spr = SPRITES.player;
     // Estadísticas mejorables con cartas
     this.dmgMul = 1; this.rateMul = 1; this.areaMul = 1; this.speedMul = 1; this.xpMul = 1;
-    this.magnet = 46;  // radio (px) en el que los cristales vuelan hacia la nave
+    this.magnet = 95;  // radio base (px) en el que los cristales vuelan hacia la nave (antes 46)
     this.pickup = 9;   // radio (px) de recogida
     // Modificadores de proyectil estilo Isaac (niveles 0-3)
     this.mods = { fan: 0, bounce: 0, pierce: 0, explode: 0 };
@@ -337,15 +337,21 @@ export class Player {
 }
 
 // =====================================================================
-// CRISTALES DE XP: saltan al morir un enemigo, derivan hacia abajo y vuelan hacia la nave (imán)
+// CRISTALES DE XP: saltan al morir un enemigo y luego FLOTAN suavemente (deriva lenta, sin caer al borde
+// inferior). Se atraen a la nave por el imán, y si pasan CRYSTAL_AUTO_PULL segundos sin recogerse
+// vuelan solos hacia el jugador.
 // Aura pixelada en forma de rombo con pulso suave (sin rectángulo de fondo)
 // =====================================================================
+export const CRYSTAL_AUTO_PULL = 3.5;
+const CRYSTAL_MIN_Y = 30;   // por debajo del HUD
+const CRYSTAL_BOTTOM = 44;  // margen inferior: no se acumulan pegados al borde (ni sobre los iconos de build)
+
 export class XpCrystal {
   constructor(x, y, value) {
     this.x = x; this.y = y; this.value = value;
     const a = rand(-Math.PI, 0), s = rand(30, 80); // pequeño salto hacia arriba
     this.vx = Math.cos(a) * s; this.vy = Math.sin(a) * s;
-    this.t = rand(0, 6); this.age = 0; this.sp = 0;
+    this.t = rand(0, 6); this.age = 0; this.sp = 0; this.ph = rand(0, TAU);
     this.pull = false; this.dead = false;
     const tier = value >= 5 ? 2 : value >= 3 ? 1 : 0;
     this.spr = [SPRITES.crystalB, SPRITES.crystalG, SPRITES.crystalY][tier];
@@ -355,15 +361,21 @@ export class XpCrystal {
   update(dt, p, W, H) {
     this.t += dt; this.age += dt;
     const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy) || 1;
-    if (this.pull || (this.age > 0.25 && d < p.magnet)) {
+    if (this.pull || this.age > CRYSTAL_AUTO_PULL || (this.age > 0.25 && d < p.magnet)) {
+      this.pull = true; // una vez atraído ya no se suelta
       this.sp = Math.min(520, Math.max(this.sp, 120) + 1100 * dt);
       this.x += (dx / d) * this.sp * dt; this.y += (dy / d) * this.sp * dt;
     } else {
+      // salto inicial que se frena + deriva suave (flotan sin caer)
       this.x += this.vx * dt; this.y += this.vy * dt;
-      this.vx *= 1 - Math.min(1, 3 * dt);
-      this.vy += (26 - this.vy) * Math.min(1, 2 * dt); // tiende a caer despacio
-      this.x = clamp(this.x, 4, W - 4);
-      this.y = clamp(this.y, 28, H - 6);
+      const fr = 1 - Math.min(1, 3 * dt);
+      this.vx *= fr; this.vy *= fr;
+      this.x += Math.sin(this.t * 1.3 + this.ph) * 6 * dt;
+      this.y += Math.cos(this.t * 1.7 + this.ph) * 4 * dt;
+      this.x = clamp(this.x, 6, W - 6);
+      const floor = H - CRYSTAL_BOTTOM;
+      if (this.y > floor) this.y += (floor - this.y) * Math.min(1, 4 * dt); // empuje suave hacia arriba
+      this.y = Math.max(this.y, CRYSTAL_MIN_Y);
     }
     if (d < p.pickup + 3) { this.dead = true; return true; }
     return false;
@@ -385,16 +397,25 @@ export class XpCrystal {
 //  counts = hay que eliminarlo (o que salga de pantalla) para completar la oleada
 //  armor  = factor de daño recibido (Tanque: 0.6)
 // =====================================================================
+// BALANCE (Parte 2): HP base subido y escalado por oleada (ver waveHpFactor) para que los enemigos con ataque
+// (Kamikaze, Artillero, Francotirador, Tanque) sobrevivan lo suficiente como para mostrarlo.
+//  Referencia: el jugador temprano hace ~15 de DPS con el Laser Pulso nivel 1.
+//   Kamikaze: aviso 0.95 s + embestida · Francotirador: 1.5-3 s de espera + 1.3 s de apuntado
+//   Tanque: 2-4 s hasta su primera salva (el blindaje x0.6 ya cuenta como HP efectivo extra)
 export const ENEMY_TYPES = {
-  crab:     { sprite: 'crab',     hp: 3,  score: 10, xp: 2,  colors: ['#39FF14', '#FF2A85', '#FFFFFF'], shoot: 'single', cd: [5, 11] },
-  spider:   { sprite: 'spider',   hp: 5,  score: 25, xp: 4,  colors: ['#FF2A85', '#B400FF', '#39FF14'], shoot: 'fan',    cd: [5, 10] },
-  wasp:     { sprite: 'wasp',     hp: 2,  score: 15, xp: 3,  colors: ['#2A7BFF', '#00F5FF', '#FFFFFF'], shoot: null,     cd: [0, 0], counts: true },
+  crab:     { sprite: 'crab',     hp: 4,  score: 10, xp: 2,  colors: ['#39FF14', '#FF2A85', '#FFFFFF'], shoot: 'single', cd: [5, 11] },
+  spider:   { sprite: 'spider',   hp: 8,  score: 25, xp: 4,  colors: ['#FF2A85', '#B400FF', '#39FF14'], shoot: 'fan',    cd: [5, 10] },
+  wasp:     { sprite: 'wasp',     hp: 3,  score: 15, xp: 3,  colors: ['#2A7BFF', '#00F5FF', '#FFFFFF'], shoot: null,     cd: [0, 0], counts: true },
   // Fase 3
-  kamikaze: { sprite: 'kamikaze', hp: 2,  score: 20, xp: 3,  colors: ['#FF8A00', '#FFE600', '#FFFFFF'], shoot: null,     cd: [0, 0], counts: true },
-  gunner:   { sprite: 'gunner',   hp: 7,  score: 30, xp: 5,  colors: ['#2A7BFF', '#00F5FF', '#FFFFFF'], shoot: 'burst',  cd: [3.5, 6] },
-  sniper:   { sprite: 'sniper',   hp: 5,  score: 40, xp: 6,  colors: ['#B400FF', '#FFE600', '#FFFFFF'], shoot: null,     cd: [0, 0], counts: true },
-  tank:     { sprite: 'tank',     hp: 24, armor: 0.6, score: 60, xp: 10, colors: ['#39FF14', '#1E9E0A', '#FFFFFF'], shoot: null, cd: [0, 0], counts: true },
+  kamikaze: { sprite: 'kamikaze', hp: 14, score: 20, xp: 3,  colors: ['#FF8A00', '#FFE600', '#FFFFFF'], shoot: null,     cd: [0, 0], counts: true },
+  gunner:   { sprite: 'gunner',   hp: 16, score: 30, xp: 5,  colors: ['#2A7BFF', '#00F5FF', '#FFFFFF'], shoot: 'burst',  cd: [3.5, 6] },
+  sniper:   { sprite: 'sniper',   hp: 24, score: 40, xp: 6,  colors: ['#B400FF', '#FFE600', '#FFFFFF'], shoot: null,     cd: [0, 0], counts: true },
+  tank:     { sprite: 'tank',     hp: 56, armor: 0.6, score: 60, xp: 10, colors: ['#39FF14', '#1E9E0A', '#FFFFFF'], shoot: null, cd: [0, 0], counts: true },
 };
+
+// Multiplicador de HP según la oleada en que aparece el enemigo: x1.0 en la oleada 1 hasta x1.9 en la 10 (+10% por oleada).
+// A partir de la oleada 10 se queda en x1.9 (de ahí en adelante escalan los multiplicadores de sector).
+export const waveHpFactor = wave => 1 + 0.1 * (clamp(wave || 1, 1, 10) - 1);
 
 // Controla el movimiento lateral + descenso de un bloque de enemigos (estilo Space Invaders)
 export class Formation {
@@ -451,6 +472,10 @@ export class Enemy {
     this.t += dt;
     this.flash = Math.max(0, this.flash - dt);
     this.H = g.H;
+    if (!this.scaled) { // la oleada solo se conoce aquí: se escala el HP una única vez, en el primer update
+      this.scaled = true;
+      this.hp = Math.max(1, Math.round(this.hp * waveHpFactor(g.wave)));
+    }
     const fm = g.fireMul ?? 1, bm = g.bulletMul ?? 1;
 
     if (this.form) {

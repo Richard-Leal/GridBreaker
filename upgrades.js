@@ -1,6 +1,7 @@
-// upgrades.js — Cartas de mejora por rareza (Común, Rara, Épica, Legendaria) — Fase 2
+// upgrades.js — Cartas de mejora por rareza (Común, Rara, Épica, Legendaria) + registro de perks para el inventario de pausa
 // buildPool(player, arsenal) -> todas las cartas ofrecibles ahora
 // getChoices(player, arsenal, n, level) -> n cartas distintas (con rareza tirada al azar)
+// recordPerk(lista, carta) / describePerk(entrada) -> inventario de mejoras obtenidas (menú de pausa)
 // Carta = { group, rarity, tag, name, icon, lines, apply(player, arsenal) }
 // (los textos no llevan tildes ni Ñ: la fuente bitmap solo tiene A-Z 0-9 : + - . ! / % , > ? ( ) )
 
@@ -102,4 +103,27 @@ export function getChoices(p, ar, n = 3, level = 1) {
   // Mezclar para que la evolución no quede siempre a la izquierda
   for (let i = picks.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [picks[i], picks[j]] = [picks[j], picks[i]]; }
   return picks;
+}
+
+// =====================================================================
+// INVENTARIO DE PERKS (menú de pausa)
+// Se registra cada carta elegida que NO sea de arma (las armas ya se listan con su nivel/evolución en Arsenal).
+// Las cartas de la misma familia se agrupan: entrada = { group, name, icon, tag, rarity, count, lines[], cumulative }
+//  - estadísticas: se suman, así que se muestran todas las líneas
+//  - modificadores (mod:*): cada carta reemplaza a la anterior, así que se muestra solo la última
+// =====================================================================
+export function recordPerk(list, c) {
+  if (!c || !c.group || c.group.startsWith('weapon:')) return null;
+  let e = list.find(q => q.group === c.group);
+  if (!e) {
+    e = { group: c.group, name: c.name, icon: c.icon, tag: c.tag, rarity: c.rarity, count: 0, lines: [], cumulative: c.group.startsWith('mod:') };
+    list.push(e);
+  }
+  e.count++; e.tag = c.tag; e.lines.push(c.lines);
+  if (RARITY_ORDER.indexOf(c.rarity) > RARITY_ORDER.indexOf(e.rarity)) e.rarity = c.rarity;
+  return e;
+}
+
+export function describePerk(e) {
+  return e.cumulative ? [e.lines[e.lines.length - 1]] : e.lines.slice();
 }

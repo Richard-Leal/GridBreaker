@@ -2,6 +2,8 @@
 // Las armas viven en un Arsenal (player.arsenal). Cada arma tiene niveles 1-5; al llegar al
 // nivel máximo aparece la carta de EVOLUCIÓN. Los modificadores (player.mods: abanico, rebote,
 // perforación, explosión) se aplican a todo proyectil creado con emit().
+// Screen shake: las armas NO sacuden la pantalla (misiles, balas explosivas y perforación van sin shake).
+// Única excepción: la implosión de la Singularidad evolucionada (blast con shake = true).
 
 import { Bullet, rand, clamp } from './entities.js';
 import { SPRITES } from './sprites.js';
@@ -395,7 +397,8 @@ export const WEAPONS = {
           else if (d < h.cr * 1.9) { b.x += (dx / d) * 110 * dt; b.y += (dy / d) * 110 * dt; }
         }
       }
-      if (w.evolved) for (const h of w.holes) if (h.t >= h.dur) c.blast(h.x, h.y, h.r * 1.6, 12 * p.dmgMul);
+      // Implosión final del Agujero Negro: la única explosión de arma que sacude la pantalla (último argumento = true)
+      if (w.evolved) for (const h of w.holes) if (h.t >= h.dur) c.blast(h.x, h.y, h.r * 1.6, 12 * p.dmgMul, null, true);
       w.holes = w.holes.filter(h => h.t < h.dur);
     },
     drawUnder(w, ctx) {
